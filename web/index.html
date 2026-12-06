@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>贵阳捉鸡麻将 · 超级混合 AI（神算引擎）</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">鸡</div>
+      <div>
+        <h1>贵阳捉鸡神算 AI</h1>
+        <p class="subtitle">精确DP查表 · 贝叶斯读牌 · 鸡豆博弈 · PIMC前瞻 · PyTorch残差网络</p>
+      </div>
+    </div>
+
+    <nav class="nav-tabs">
+      <button class="tab-btn active" data-tab="play">实战对战</button>
+      <button class="tab-btn" data-tab="solver">牌局参谋</button>
+      <button class="tab-btn" data-tab="replay">复盘分析</button>
+      <button class="tab-btn" data-tab="arena">AI 天梯室</button>
+    </nav>
+
+    <div class="topbar-status">
+      <span id="neuralStatusPill" class="pill pill-muted">检测神经网络...</span>
+      <select id="voiceModeSelect" class="voice-select" title="选择出牌报牌语音包">
+        <option value="mix" selected>🎙 四人混音</option>
+        <option value="female">👩 甜美女声</option>
+        <option value="male">👨 豪爽男声</option>
+        <option value="sfx">🔔 仅打牌音效</option>
+      </select>
+      <button id="btnSound" class="icon-btn" title="声音总开关">🔊</button>
+    </div>
+  </header>
+
+  <main class="main-wrap">
+    <!-- ==================== TAB 1: 实战对战 ==================== -->
+    <section id="tab-play" class="tab-panel active">
+      <div class="play-controls">
+        <div class="ctrl-group">
+          <label>对手难度</label>
+          <select id="playOppAI">
+            <option value="lv5" selected>Lv5 贵阳棋圣 (双神经+SPSA+64世界并行)</option>
+            <option value="lv4">Lv4 贵阳神算 (24世界混合)</option>
+            <option value="lv3_v2">Lv3.5 贵阳EV-V2 (神经读牌·极速)</option>
+            <option value="lv3">Lv3 贵阳专家EV (经典解析)</option>
+            <option value="rush">异构·速攻碰杠流 (快节奏压迫)</option>
+            <option value="sniper">异构·大牌狙击流 (清一色/龙七对)</option>
+            <option value="iron">异构·铁血防守流 (极低放炮)</option>
+            <option value="lv2">Lv2 通用麻将AI</option>
+            <option value="lv1">Lv1 贪心向听</option>
+          </select>
+        </div>
+        <div class="ctrl-group">
+          <label>规则预设</label>
+          <select id="playPreset">
+            <option value="standard" selected>贵阳捉鸡标准版 (上下鸡/横鸡/包鸡)</option>
+            <option value="wugu_high">高倍爽局 (追加八筒乌骨鸡+满堂鸡)</option>
+            <option value="classic">极简上鸡版 (仅翻上鸡·非满堂)</option>
+            <option value="legacy">传统旧贵阳版 (历史对照)</option>
+          </select>
+        </div>
+        <button id="btnRuleToggle" class="btn btn-ghost">⚙ 规则细项</button>
+        <button id="btnNewGame" class="btn btn-gold">开始新局</button>
+        <button id="btnSpectate" class="btn btn-ghost">👁 4AI 互搏观战</button>
+        <label class="switch-label">
+          <input type="checkbox" id="chkAdvisor" checked />
+          <span>实时AI参谋透视</span>
+        </label>
+        <label class="switch-label switch-audit" title="实时明牌查看三家AI手牌、听牌与每步弃牌理由，检验AI是否在乱打">
+          <input type="checkbox" id="chkRevealAI" />
+          <span>👁 透视AI明牌</span>
+        </label>
+        <button id="btnAiStep" class="btn btn-teal">🤖 AI代打一步</button>
+      </div>
+
+      <!-- 规则可配置开关抽屉 -->
+      <div id="rulesDrawer" class="rules-drawer hidden">
+        <div class="rules-grid">
+          <label><input type="checkbox" id="rule_pinghu_ron_needs_bean" checked /> 平胡点炮须有杠/报叫</label>
+          <label><input type="checkbox" id="rule_enable_yaobai_chicken" checked /> 上下翻鸡 (翻牌 ±1)</label>
+          <label><input type="checkbox" id="rule_enable_mantang_chicken" /> 满堂鸡 (弃牌也算翻鸡)</label>
+          <label><input type="checkbox" id="rule_enable_wugu_chicken" /> 追加乌骨鸡 (8筒固定鸡)</label>
+          <label><input type="checkbox" id="rule_baojiao_auto" checked /> 首张听牌自动报叫 (+10)</label>
+          <label><input type="checkbox" id="rule_end_baoji" checked /> 未听牌包鸡倒赔 (明鸡)</label>
+          <label><input type="checkbox" id="rule_first_round_follow" checked /> 第一巡同轮跟打 (庄赔3+4鸡)</label>
+          <label><input type="checkbox" id="rule_huang_baodapai" checked /> 黄庄包大牌面 (自摸3+牌型)</label>
+        </div>
+      </div>
+
+      <div class="play-layout">
+        <!-- 左侧主牌桌 -->
+        <div class="table-stage" id="tableStage">
+          <!-- 北家 (Player 2) -->
+          <div class="seat seat-top" id="seat-2">
+            <div class="seat-callout" id="callout-2"></div>
+            <div class="seat-header">
+              <span class="seat-name">北家 (AI)</span>
+              <span class="seat-score" id="score-2">0</span>
+              <span class="seat-badges" id="badges-2"></span>
+              <span class="thinking-badge hidden" id="thinking-2"><span class="mini-spinner"></span>思考中</span>
+              <span class="ai-shanten-pill" id="shanten-2"></span>
+            </div>
+            <div class="opp-intel" id="intel-2"></div>
+            <div class="seat-tiles-row">
+              <div class="opp-hand" id="hand-2"></div>
+              <div class="melds-box" id="melds-2"></div>
+            </div>
+            <div class="ai-last-thought hidden" id="thought-2"></div>
+          </div>
+
+          <div class="table-middle" id="tableMiddle">
+            <!-- 西家 (Player 3) -->
+            <div class="seat seat-left" id="seat-3">
+              <div class="seat-callout" id="callout-3"></div>
+              <div class="seat-header">
+                <span class="seat-name">西家 (AI)</span>
+                <span class="seat-score" id="score-3">0</span>
+                <span class="seat-badges" id="badges-3"></span>
+                <span class="thinking-badge hidden" id="thinking-3"><span class="mini-spinner"></span>思考中</span>
+                <span class="ai-shanten-pill" id="shanten-3"></span>
+              </div>
+              <div class="opp-intel" id="intel-3"></div>
+              <div class="opp-hand vertical" id="hand-3"></div>
+              <div class="melds-box" id="melds-3"></div>
+              <div class="ai-last-thought hidden" id="thought-3"></div>
+            </div>
+
+            <!-- 中央牌河与状态罗盘 -->
+            <div class="table-center">
+              <div class="river river-top" id="river-2"></div>
+              <div class="center-mid-row">
+                <div class="river river-left" id="river-3"></div>
+                <div class="compass-hub">
+                  <div class="hub-round">第 <span id="hubRound">1</span> 局</div>
+                  <div class="hub-wall">余牌 <strong id="hubWall">55</strong></div>
+                  <div class="hub-turn">第 <span id="hubTurn">0</span> 巡</div>
+                  <div class="hub-chickens" id="hubChickens"></div>
+                  <div class="hub-banner" id="hubBanner">点击「开始新局」对战</div>
+                </div>
+                <div class="river river-right" id="river-1"></div>
+              </div>
+              <div class="river river-bottom" id="river-0"></div>
+            </div>
+
+            <!-- 东家 (Player 1) -->
+            <div class="seat seat-right" id="seat-1">
+              <div class="seat-callout" id="callout-1"></div>
+              <div class="seat-header">
+                <span class="seat-name">东家 (AI)</span>
+                <span class="seat-score" id="score-1">0</span>
+                <span class="seat-badges" id="badges-1"></span>
+                <span class="thinking-badge hidden" id="thinking-1"><span class="mini-spinner"></span>思考中</span>
+                <span class="ai-shanten-pill" id="shanten-1"></span>
+              </div>
+              <div class="opp-intel" id="intel-1"></div>
+              <div class="opp-hand vertical" id="hand-1"></div>
+              <div class="melds-box" id="melds-1"></div>
+              <div class="ai-last-thought hidden" id="thought-1"></div>
+            </div>
+          </div>
+
+          <!-- 行动按钮条 (自摸 / 胡 / 报听 / 碰 / 豆 / 过) -->
+          <div class="action-bar" id="actionBar"></div>
+
+          <!-- 南家 (Player 0 - 人类玩家) -->
+          <div class="seat seat-bottom" id="seat-0">
+            <div class="seat-callout" id="callout-0"></div>
+            <div class="seat-header">
+              <span class="seat-name">南家 (你)</span>
+              <span class="seat-score" id="score-0">0</span>
+              <span class="seat-badges" id="badges-0"></span>
+              <span class="waits-pill" id="myWaitsPill"></span>
+            </div>
+            <div class="my-hand-area">
+              <div class="my-hand" id="hand-0"></div>
+              <div class="melds-box my-melds" id="melds-0"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右侧 AI 参谋与战报面板 -->
+        <aside class="side-panel">
+          <div class="panel-card">
+            <div class="panel-title-row">
+              <h3>🧠 贵阳神算 · 实时参谋</h3>
+              <button id="btnDeepThink" class="btn btn-xs btn-gold">深度48世界</button>
+            </div>
+            <div id="neuralHud" class="neural-hud hidden"></div>
+            <div id="advisorList" class="advisor-list">
+              <div class="muted-tip">开局并开启「实时AI参谋透视」后，这里将实时拆解每一步的和牌期望、鸡豆期望、放炮风险、PIMC前瞻与神经网络先验。</div>
+            </div>
+          </div>
+
+          <div class="panel-card hidden" id="aiAuditCard">
+            <div class="panel-title-row">
+              <h3>🔍 AI 弃牌透视审查</h3>
+              <div class="audit-filter" id="auditFilter">
+                <button class="chip-btn active" data-seat="all">全部</button>
+                <button class="chip-btn" data-seat="1">东</button>
+                <button class="chip-btn" data-seat="2">北</button>
+                <button class="chip-btn" data-seat="3">西</button>
+              </div>
+            </div>
+            <div id="aiAuditList" class="audit-list">
+              <div class="muted-tip">开启「透视AI明牌」后，这里展示每家 AI 弃牌前的完整手牌、所弃之牌高亮及前 4 候选 EV 拆解，方便你逐手核验。</div>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-title-row">
+              <h3>📜 牌局动态流水</h3>
+            </div>
+            <div id="eventLog" class="event-log"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: 牌局参谋 / 手动分析器 ==================== -->
+    <section id="tab-solver" class="tab-panel">
+      <div class="solver-layout">
+        <div class="panel-card solver-input-card">
+          <div class="panel-title-row">
+            <h3>🎯 手动牌局录入器（真实牌局实时参谋）</h3>
+            <div class="preset-chips">
+              <button class="chip-btn" data-scenario="chongfeng">场景1: 首巡抢冲锋鸡</button>
+              <button class="chip-btn" data-scenario="nobean">场景2: 无豆平胡vs大对</button>
+              <button class="chip-btn" data-scenario="papodou">场景3: 爬坡豆防抢杠</button>
+              <button class="chip-btn" data-scenario="endgame">场景4: 残局保叫护鸡豆</button>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <label>手牌简写（支持 <code>123m456p789s1s55p</code> 或点击下方麻将牌录入）</label>
+            <div class="input-with-btn">
+              <input type="text" id="solverHandText" placeholder="例如: 1s 234s 456p 789m 55p 88m" value="1s234s456p789m55p8m" />
+              <button id="btnSolverClear" class="btn btn-ghost">清空</button>
+            </div>
+          </div>
+
+          <!-- 可点击的 27 种麻将选牌器 -->
+          <div class="tile-picker" id="solverPicker"></div>
+
+          <div class="solver-grid-2">
+            <div class="form-row">
+              <label>我的副露 (格式如 <code>pong:5m, mendou:1s, papodou:8p</code>)</label>
+              <input type="text" id="solverMyMelds" placeholder="留空表示门清" />
+            </div>
+            <div class="form-row">
+              <label>他家刚打出的牌 (填此项可评估 碰/点豆/荣和/过)</label>
+              <input type="text" id="solverIncoming" placeholder="留空表示轮到自己出牌(14-3M张)" />
+            </div>
+            <div class="form-row">
+              <label>牌河中所有可见废牌 (用于精确记牌与壁牌计算)</label>
+              <input type="text" id="solverSeen" placeholder="例如: 19m19p28s" />
+            </div>
+            <div class="form-row">
+              <label>剩余牌墙张数 & 冲锋幺鸡状态 & 前瞻世界数</label>
+              <div class="inline-controls">
+                <input type="number" id="solverWall" value="44" min="0" max="55" title="剩余牌墙" />
+                <select id="solverChongfeng">
+                  <option value="-1" selected>冲锋鸡未出</option>
+                  <option value="0">冲锋鸡归我</option>
+                  <option value="1">冲锋鸡归对手</option>
+                </select>
+                <select id="solverWorlds">
+                  <option value="32" selected>PIMC 32世界</option>
+                  <option value="48">PIMC 48世界(精算)</option>
+                  <option value="0">仅解析EV+神经(极速)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="opp-quick-bar">
+            <div class="opp-mini">
+              <strong>下家(东):</strong>
+              <label>豆<input type="number" id="sOpp1Beans" value="0" min="0" max="3" /></label>
+              <label>碰<input type="number" id="sOpp1Pongs" value="0" min="0" max="4" /></label>
+              <label><input type="checkbox" id="sOpp1Bt" /> 报听</label>
+            </div>
+            <div class="opp-mini">
+              <strong>对家(北):</strong>
+              <label>豆<input type="number" id="sOpp2Beans" value="0" min="0" max="3" /></label>
+              <label>碰<input type="number" id="sOpp2Pongs" value="0" min="0" max="4" /></label>
+              <label><input type="checkbox" id="sOpp2Bt" /> 报听</label>
+            </div>
+            <div class="opp-mini">
+              <strong>上家(西):</strong>
+              <label>豆<input type="number" id="sOpp3Beans" value="0" min="0" max="3" /></label>
+              <label>碰<input type="number" id="sOpp3Pongs" value="0" min="0" max="4" /></label>
+              <label><input type="checkbox" id="sOpp3Bt" /> 报听</label>
+            </div>
+          </div>
+
+          <div class="solver-footer">
+            <label><input type="checkbox" id="solverWugu" /> 开启乌骨鸡(8筒)</label>
+            <label><input type="checkbox" id="solverCanBt" /> 允许首巡报听</label>
+            <button id="btnSolveNow" class="btn btn-gold btn-lg">⚡ 立即神算最优解</button>
+          </div>
+        </div>
+
+        <div class="panel-card solver-result-card">
+          <h3>📊 深度策略拆解报告</h3>
+          <div id="solverSummary" class="muted-tip">录入牌面后点击「立即神算最优解」即可查看全维度 EV 拆解、听牌/向听分析、三家危险度与蒙特卡洛仿真结果。</div>
+          <div id="solverResults" class="advisor-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: 复盘分析 ==================== -->
+    <section id="tab-replay" class="tab-panel">
+      <div class="panel-card">
+        <div class="panel-title-row">
+          <h3>🔎 对局复盘与恶手检测</h3>
+          <button id="btnLoadReplay" class="btn btn-gold">分析当前对局复盘</button>
+        </div>
+        <div id="replaySummary" class="replay-summary muted-tip">请先在「实战对战」中打完（或进行若干回合）一局，然后点击上方按钮，AI 将逐回合对比你的选择与最优解并标注神手/疑手/恶手。</div>
+        <div id="replayTimeline" class="replay-timeline"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: AI 天梯评测室 ==================== -->
+    <section id="tab-arena" class="tab-panel">
+      <div class="arena-layout">
+        <div class="panel-card">
+          <h3>🧬 双 PyTorch 神经网络 (策略/价值 V2 + 真实暗牌读牌网)</h3>
+          <div id="netDashboard" class="net-dashboard">正在读取模型权重指标...</div>
+          <div id="oppNetDashboard" class="net-dashboard"></div>
+          <div id="netChartWrap" class="chart-wrap"></div>
+        </div>
+
+        <div class="panel-card">
+          <h3>⚔️ 24 核并行复式发牌天梯评测（含异构多风格强敌池）</h3>
+          <p class="muted-tip">每副 108 张随机牌墙均进行 4 个方位轮换对局（彻底消除起手牌运与庄家偏差），支持对常规对手与三大异构强敌池做抗压与可被利用度检验。</p>
+          <div class="arena-controls">
+            <div class="ctrl-group">
+              <label>测试 AI (1家)</label>
+              <select id="arenaSubject">
+                <option value="lv5_fast" selected>Lv5 贵阳棋圣 (双神经+SPSA+截断PIMC)</option>
+                <option value="lv4_fast">Lv4 贵阳神算 (混合)</option>
+                <option value="lv3_v2">Lv3.5 贵阳EV-V2 (神经读牌+调优)</option>
+                <option value="lv3">Lv3 贵阳专家EV (旧版经典)</option>
+                <option value="lv2">Lv2 通用麻将AI</option>
+              </select>
+            </div>
+            <div class="ctrl-group">
+              <label>对手 AI (3家)</label>
+              <select id="arenaOpponent">
+                <option value="lv2" selected>3× Lv2 通用麻将AI</option>
+                <option value="lv3">3× Lv3 贵阳专家EV (跨代对比)</option>
+                <option value="rush">3× 异构·速攻碰杠流</option>
+                <option value="sniper">3× 异构·大牌狙击流</option>
+                <option value="iron">3× 异构·铁血防守流</option>
+                <option value="lv1">3× Lv1 贪心向听</option>
+              </select>
+            </div>
+            <div class="ctrl-group">
+              <label>复式牌墙副数 (×4局)</label>
+              <select id="arenaWalls">
+                <option value="20">20 副 (80 局 · 极速)</option>
+                <option value="40" selected>40 副 (160 局 · 推荐)</option>
+                <option value="80">80 副 (320 局 · 权威)</option>
+              </select>
+            </div>
+            <div class="ctrl-group">
+              <label>规则版本</label>
+              <select id="arenaPreset">
+                <option value="standard" selected>贵阳捉鸡标准版</option>
+                <option value="wugu_high">乌骨鸡+摇摆高倍版</option>
+              </select>
+            </div>
+            <button id="btnRunBenchmark" class="btn btn-gold">🚀 开始多核评测</button>
+          </div>
+          <div id="arenaResult" class="arena-result"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 终局结算弹窗 -->
+  <div id="settlementModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="settleTitle">本局结算</h2>
+        <button id="btnCloseSettle" class="icon-btn">✕</button>
+      </div>
+      <div id="settleChickens" class="settle-chickens"></div>
+      <div id="settlePlayers" class="settle-players"></div>
+      <div id="settleLedger" class="settle-ledger"></div>
+      <div id="settleDuplicateBox" class="dup-compare-box hidden"></div>
+      <div class="modal-footer">
+        <button id="btnDupCompare" class="btn btn-crimson">⚔️ 让 Lv5 打这副完全相同的牌</button>
+        <button id="btnGoReplay" class="btn btn-teal">🔎 复盘本局恶手</button>
+        <button id="btnNextRound" class="btn btn-gold">▶ 再来一局</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "defense_weight": 0.9875155602885716,
+  "late_fold_mult": 1.2193559040286435,
+  "opp_burn_bonus_w": 0.5251737219313996,
+  "call_speed_boost": 0.48503120309723086,
+  "chongfeng_aggr": 0.9941586309912859,
+  "zero_bean_tp_val": 4.167133121185086,
+  "has_bean_tp_val": 6.314613387095214,
+  "pong_flex_nobean": 1.1074614647410277,
+  "pong_flex_bean": 0.24054729133091754,
+  "big_hand_weight": 1.098190833173936,
+  "mendou_draw_scale": 1.0553177891816652,
+  "baoting_shabao_w": 0.976531377583511,
+  "chajiao_weight": 0.9312244865523158,
+  "feed_pong_weight": 0.9847123068460182
+}

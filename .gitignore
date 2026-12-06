@@ -1,0 +1,30 @@
+# Python caches & environments
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+
+# Third-party reference archive (do not commit)
+zhuoji-mahjong-ai-main.zip
+zhuoji-mahjong-ai-main/
+
+# Auto-generated lookup table cache (rebuilt automatically on first run)
+data/suit_table_v1.npy
+
+# Temporary raw TTS audio files
+web/assets/audio/_raw/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.log
