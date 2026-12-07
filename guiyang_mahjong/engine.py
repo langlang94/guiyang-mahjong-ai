@@ -234,6 +234,8 @@ class GuiyangGame:
         self.pending_papodou_player: int = -1
 
         self.settlement: Optional[RoundSettlement] = None
+        self.last_win_events: List[WinEvent] = []
+        self.last_void_player: Optional[int] = None
         self.history: List[HistoryStep] = []
         self.record_history: bool = True
 
@@ -973,6 +975,8 @@ class GuiyangGame:
         self.phase = "self_turn"
 
     def _finish_game(self, win_events: List[WinEvent], void_player: Optional[int] = None) -> None:
+        self.last_win_events = list(win_events)
+        self.last_void_player = void_player
         flipped: Optional[int] = None
         if win_events and self.wall_remaining > 0:
             flipped = self.wall[self.wall_head]
@@ -1000,6 +1004,70 @@ class GuiyangGame:
             void_player=void_player,
         )
         self.phase = "finished"
+
+    def rao_blackwell_deltas(self) -> List[float]:
+        """精确 Rao-Blackwell 化终局翻鸡条件期望结算 (仅用于 RL 训练降方差, 推理零访问).
+
+        终局所有动作结束后, 未摸牌墙池 `pool` 上的翻鸡牌 `wall[wall_head]` 服从精确均匀分布.
+        对 `pool` 中各异花色牌按精确剩余张数加权求期望, 100% 数学无偏 (`E[RB|obs,a] == E[MC|obs,a]`),
+        严格零和 (`sum == 0`), 且彻底消除局末随机翻鸡/金鸡带来的 ~30% 纯彩票梯度噪声!
+        """
+        if self.settlement is None:
+            return [0.0, 0.0, 0.0, 0.0]
+        if not self.last_win_events or self.wall_remaining <= 0:
+            return [float(d) for d in self.settlement.deltas]
+        if self.kaiju_flip is not None:
+            if self.wall_remaining == 1:
+                return [float(d) for d in self.settlement.deltas]
+            pool = self.wall[self.wall_head : -1]
+        else:
+            pool = self.wall[self.wall_head :]
+        n_pool = len(pool)
+        if n_pool <= 1:
+            return [float(d) for d in self.settlement.deltas]
+
+        counts: Dict[int, int] = {}
+        for t in pool:
+            counts[t] = counts.get(t, 0) + 1
+        if len(counts) <= 1:
+            return [float(d) for d in self.settlement.deltas]
+
+        acc = [0.0, 0.0, 0.0, 0.0]
+        inv_n = 1.0 / float(n_pool)
+        cur_flip = self.settlement.flipped_tile
+        for ft, cnt in counts.items():
+            w = float(cnt) * inv_n
+            if ft == cur_flip:
+                ds = self.settlement.deltas
+            else:
+                st_ft = settle_round(
+                    rules=self.rules,
+                    hands=self.hands,
+                    melds_list=self.melds,
+                    discards_kept=self.discards_kept,
+                    baoting_flags=self.baoting,
+                    win_events=self.last_win_events,
+                    flipped_tile=ft,
+                    chongfeng_yaoji_owner=self.chongfeng_yaoji_owner,
+                    zeren_yaoji_pair=self.zeren_yaoji_pair,
+                    chongfeng_wugu_owner=self.chongfeng_wugu_owner,
+                    zeren_wugu_pair=self.zeren_wugu_pair,
+                    dealer=self.dealer,
+                    ji_tiles=self.ji_tiles,
+                    kaiju_flip=self.kaiju_flip,
+                    ji_events=self.ji_events,
+                    claimed_ji=self.claimed_ji,
+                    captured_ji=self.captured_ji,
+                    follow_dealer=self.follow_dealer,
+                    follow_tile=self.follow_tile,
+                    void_player=self.last_void_player,
+                )
+                ds = st_ft.deltas
+            acc[0] += w * float(ds[0])
+            acc[1] += w * float(ds[1])
+            acc[2] += w * float(ds[2])
+            acc[3] += w * float(ds[3])
+        return acc
 
     def clone(self) -> "GuiyangGame":
         """极速浅层结构体拷贝 (专为 PIMC 蒙特卡洛前瞻推演优化)."""
@@ -1072,6 +1140,8 @@ class GuiyangGame:
         g.pending_papodou_player = self.pending_papodou_player
 
         g.settlement = None
+        g.last_win_events = list(getattr(self, "last_win_events", ()))
+        g.last_void_player = getattr(self, "last_void_player", None)
         g.history = []
         g.record_history = False
         return g

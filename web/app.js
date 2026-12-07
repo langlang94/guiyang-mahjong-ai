@@ -388,7 +388,13 @@ async function loadSystemInfo() {
     const info = await apiGet("/api/info");
     PRESETS_CACHE = info.presets || {};
     const pill = document.getElementById("neuralStatusPill");
-    if (info.neural_loaded && info.opp_net_loaded) {
+    if (info.rl_loaded) {
+      pill.className = "pill pill-ok";
+      const paramsM = info.rl_params ? `${(info.rl_params / 1e6).toFixed(2)}M` : (info.rl_meta?.arch === "suphx_dual_v2_v3" ? "18.95M" : (info.rl_meta?.arch === "suphx_tx_v3" ? "10.90M" : (info.rl_meta?.arch === "suphx_tx_v2" ? "8.05M" : "3.63M")));
+      const rlGames = info.rl_meta?.ppo_total_games ? `${Math.round(info.rl_meta.ppo_total_games / 1000)}k局PPO` : "RL";
+      const top1 = info.rl_meta?.val_top1 ? `Top1 ${(info.rl_meta.val_top1 * 100).toFixed(1)}%` : "";
+      pill.textContent = `Lv6 棋神就绪 · ${paramsM} Transformer (${rlGames} ${top1})`;
+    } else if (info.neural_loaded && info.opp_net_loaded) {
       pill.className = "pill pill-ok";
       const tpAcc = info.opp_net_meta?.val_tenpai_acc ? `${(info.opp_net_meta.val_tenpai_acc * 100).toFixed(1)}%` : "";
       pill.textContent = `Lv5 双神经就绪 · 读牌听准 ${tpAcc}${info.tuned_params_loaded ? " · SPSA" : ""}`;
@@ -400,18 +406,34 @@ async function loadSystemInfo() {
       pill.className = "pill pill-muted";
       pill.textContent = "解析+PIMC引擎就绪";
     }
-    renderNeuralDashboard(info.neural_loaded, info.neural_meta, info.opp_net_loaded, info.opp_net_meta, info.cpu_count);
+    renderNeuralDashboard(info.rl_loaded, info.rl_meta, info.rl_params, info.neural_loaded, info.neural_meta, info.opp_net_loaded, info.opp_net_meta, info.cpu_count);
   } catch (e) {
     console.error(e);
   }
 }
 
-function renderNeuralDashboard(loaded, meta, oppLoaded, oppMeta, cpuCount) {
+function renderNeuralDashboard(rlLoaded, rlMeta, rlParams, loaded, meta, oppLoaded, oppMeta, cpuCount) {
   const dash = document.getElementById("netDashboard");
   const oppDash = document.getElementById("oppNetDashboard");
   const chartWrap = document.getElementById("netChartWrap");
-  if (!loaded || !meta) {
-    dash.innerHTML = `<div class="muted-tip" style="grid-column:span 2">尚未检测到策略/价值网权重 <code>data/guiyang_net.pt</code>，请在命令行执行 <code>python run.py train</code>。</div>`;
+  if (rlLoaded && rlMeta) {
+    const paramsM = rlParams ? `${(rlParams / 1e6).toFixed(2)}M` : (rlMeta.arch === "suphx_dual_v2_v3" ? "18.95M" : (rlMeta.arch === "suphx_tx_v3" ? "10.90M" : (rlMeta.arch === "suphx_tx_v2" ? "8.05M" : "3.63M")));
+    const archLbl = rlMeta.arch === "suphx_dual_v2_v3"
+      ? `GuiyangDualSuphxNet (${paramsM})`
+      : (rlMeta.arch === "suphx_tx_v3"
+        ? `GuiyangSuphxNetV3 (${paramsM})`
+        : (rlMeta.arch === "suphx_tx_v2" ? `GuiyangSuphxNetV2 (${paramsM})` : `GuiyangSuphxNet (${paramsM})`));
+    const p48Txt = typeof rlMeta.heldout_net_vs_p48 === "number"
+      ? ` · P48 ${rlMeta.heldout_net_vs_p48 >= 0 ? "+" : ""}${rlMeta.heldout_net_vs_p48.toFixed(2)}`
+      : "";
+    dash.innerHTML = `
+      <div class="stat-card"><div class="st-lbl">${archLbl}</div><div class="st-val" style="color:#ffd982">${(rlMeta.ppo_total_games || 0).toLocaleString()} 局 PPO</div></div>
+      <div class="stat-card"><div class="st-lbl">蒸馏 Top-1 / Top-3</div><div class="st-val" style="color:#4ade80">${((rlMeta.val_top1 || 0) * 100).toFixed(2)}% / ${((rlMeta.val_top3 || 0) * 100).toFixed(2)}%</div></div>
+      <div class="stat-card"><div class="st-lbl">留出净分 vs Lv3.5${p48Txt ? " / P48" : ""}</div><div class="st-val" style="color:#4ade80">${(rlMeta.heldout_net_vs_lv35 || 0) >= 0 ? "+" : ""}${(rlMeta.heldout_net_vs_lv35 || 0).toFixed(2)}${p48Txt}</div></div>
+      <div class="stat-card"><div class="st-lbl">和牌 / 听牌 / 放炮</div><div class="st-val">${((rlMeta.heldout_win_rate || 0) * 100).toFixed(1)}% / ${((rlMeta.heldout_tenpai_rate || 0) * 100).toFixed(1)}% / ${((rlMeta.heldout_dealin_rate || 0) * 100).toFixed(1)}%</div></div>
+    `;
+  } else if (!loaded || !meta) {
+    dash.innerHTML = `<div class="muted-tip" style="grid-column:span 2">尚未检测到策略/价值网权重 <code>data/guiyang_rl_net.pt</code>，请在命令行执行 <code>python run.py train-rl</code>。</div>`;
     chartWrap.innerHTML = "";
   } else {
     dash.innerHTML = `
@@ -1397,7 +1419,7 @@ function showSettlementModal(settle, fullState) {
   if (dupBtn) {
     dupBtn.classList.toggle("hidden", state.spectator);
     dupBtn.disabled = false;
-    dupBtn.textContent = "⚔️ 让 Lv5 打这副完全相同的牌";
+    dupBtn.textContent = "⚔️ 让 Lv6 棋神打这副完全相同的牌";
   }
 
   modal.classList.remove("hidden");
@@ -1409,11 +1431,11 @@ async function runDuplicateCompare() {
   const btn = document.getElementById("btnDupCompare");
   const box = document.getElementById("settleDuplicateBox");
   btn.disabled = true;
-  btn.textContent = "Lv5 棋圣正在同墙重打中...";
+  btn.textContent = "Lv6 棋神正在同墙重打中...";
   try {
     const data = await apiPost("/api/game/duplicate_replay", {
       session_id: state.sessionId,
-      ai_key: "lv5_fast",
+      ai_key: "lv6",
     });
     const cur = data.current;
     const cum = data.cumulative;
@@ -1434,7 +1456,7 @@ async function runDuplicateCompare() {
   } catch (e) {
     alert(e.message);
     btn.disabled = false;
-    btn.textContent = "⚔️ 让 Lv5 打这副完全相同的牌";
+    btn.textContent = "⚔️ 让 Lv6 棋神打这副完全相同的牌";
   }
 }
 

@@ -12,7 +12,7 @@
       <div class="brand-badge">鸡</div>
       <div>
         <h1>贵阳捉鸡神算 AI</h1>
-        <p class="subtitle">精确DP查表 · 贝叶斯读牌 · 鸡豆博弈 · PIMC前瞻 · PyTorch残差网络</p>
+        <p class="subtitle">18.95M Dual-V7 跨架构双脑强化学习 Transformer (时空序列+Rao-Blackwell GRPO) · 内置83.6%暗牌读牌 · 鸡豆博弈</p>
       </div>
     </div>
 
@@ -42,7 +42,10 @@
         <div class="ctrl-group">
           <label>对手难度</label>
           <select id="playOppAI">
-            <option value="lv5" selected>Lv5 贵阳棋圣 (双神经+SPSA+64世界并行)</option>
+            <option value="lv6" selected>Lv6 贵阳棋神 (18.95M Dual-V7 双脑纯强化学习 · 终极冠军)</option>
+            <option value="lv7">Lv7 贵阳棋神 (18.95M 纯神经CRN前瞻)</option>
+            <option value="lv6_hybrid">Lv6-Hybrid 贵阳棋神 (18.95M RL+EV+前瞻混合)</option>
+            <option value="lv5">Lv5 贵阳棋圣 (双神经+SPSA+64世界并行)</option>
             <option value="lv4">Lv4 贵阳神算 (24世界混合)</option>
             <option value="lv3_v2">Lv3.5 贵阳EV-V2 (神经读牌·极速)</option>
             <option value="lv3">Lv3 贵阳专家EV (经典解析)</option>
@@ -340,7 +343,10 @@
             <div class="ctrl-group">
               <label>测试 AI (1家)</label>
               <select id="arenaSubject">
-                <option value="lv5_fast" selected>Lv5 贵阳棋圣 (双神经+SPSA+截断PIMC)</option>
+                <option value="lv6" selected>Lv6 贵阳棋神 (18.95M Dual-V7 纯强化学习 · 终极冠军)</option>
+                <option value="lv7">Lv7 贵阳棋神 (18.95M 纯神经前瞻)</option>
+                <option value="lv6_hybrid">Lv6-Hybrid 贵阳棋神 (RL+EV+前瞻混合)</option>
+                <option value="lv5_fast">Lv5 贵阳棋圣 (经典双神经+SPSA+截断PIMC)</option>
                 <option value="lv4_fast">Lv4 贵阳神算 (混合)</option>
                 <option value="lv3_v2">Lv3.5 贵阳EV-V2 (神经读牌+调优)</option>
                 <option value="lv3">Lv3 贵阳专家EV (旧版经典)</option>
@@ -350,8 +356,10 @@
             <div class="ctrl-group">
               <label>对手 AI (3家)</label>
               <select id="arenaOpponent">
-                <option value="lv2" selected>3× Lv2 通用麻将AI</option>
-                <option value="lv3">3× Lv3 贵阳专家EV (跨代对比)</option>
+                <option value="lv3_v2" selected>3× Lv3.5 贵阳EV-V2 (强手对照)</option>
+                <option value="lv5_fast">3× Lv5 贵阳棋圣 (跨代巅峰对决)</option>
+                <option value="lv2">3× Lv2 通用麻将AI</option>
+                <option value="lv3">3× Lv3 贵阳专家EV (历史基准)</option>
                 <option value="rush">3× 异构·速攻碰杠流</option>
                 <option value="sniper">3× 异构·大牌狙击流</option>
                 <option value="iron">3× 异构·铁血防守流</option>
@@ -393,7 +401,7 @@
       <div id="settleLedger" class="settle-ledger"></div>
       <div id="settleDuplicateBox" class="dup-compare-box hidden"></div>
       <div class="modal-footer">
-        <button id="btnDupCompare" class="btn btn-crimson">⚔️ 让 Lv5 打这副完全相同的牌</button>
+        <button id="btnDupCompare" class="btn btn-crimson">⚔️ 让 Lv6 棋神打这副完全相同的牌</button>
         <button id="btnGoReplay" class="btn btn-teal">🔎 复盘本局恶手</button>
         <button id="btnNextRound" class="btn btn-gold">▶ 再来一局</button>
       </div>

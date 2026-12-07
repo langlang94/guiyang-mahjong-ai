@@ -22,8 +22,8 @@ def main() -> None:
     p_serve.add_argument("--open", action="store_true", help="服务就绪后自动打开默认浏览器")
 
     p_bench = sub.add_parser("benchmark", help="运行多核复式发牌天梯评测")
-    p_bench.add_argument("--subject", default="lv4_fast", help="测试 AI: lv1/lv2/lv3/lv4_fast/lv4/lv4_ultra")
-    p_bench.add_argument("--opponent", default="lv2", help="对手 AI: lv1/lv2/lv3")
+    p_bench.add_argument("--subject", default="lv6", help="测试 AI: lv6/lv7/lv6_hybrid/lv5_fast/lv4/lv3_v2/lv3/lv2/lv1")
+    p_bench.add_argument("--opponent", default="lv3_v2", help="对手 AI: lv1/lv2/lv3/lv3_v2/lv5_fast/lv6/rush/sniper/iron")
     p_bench.add_argument("--walls", type=int, default=60, help="复式牌墙副数 (总对局数 = walls × 4)")
     p_bench.add_argument("--preset", default="standard", choices=["standard", "wugu_high", "classic"])
 
@@ -41,6 +41,17 @@ def main() -> None:
     p_tune.add_argument("--iters", type=int, default=14)
     p_tune.add_argument("--walls", type=int, default=28)
     p_tune.add_argument("--val-walls", type=int, default=80)
+
+    p_rl = sub.add_parser("train-rl", help="GPU (ROCm/CUDA) 两阶段 Suphx 非对称 Oracle-Critic / Rao-Blackwell CRN-LOO-GRPO 深度强化学习训练")
+    p_rl.add_argument("--arch", choices=["v3_grpo", "v3", "v2", "v1"], default="v3_grpo", help="v3_grpo=10.90M V7 RB-GRPO (默认), v3=10.90M V6, v2=8.05M Suphx-V2, v1=3.63M Suphx-V1")
+    p_rl.add_argument("--stage", choices=["distill", "ppo", "all"], default="all")
+    p_rl.add_argument("--distill-games", type=int, default=12000)
+    p_rl.add_argument("--distill-epochs", type=int, default=9)
+    p_rl.add_argument("--ppo-iters", type=int, default=64)
+    p_rl.add_argument("--ppo-games-per-iter", type=int, default=1800)
+    p_rl.add_argument("--eval-walls", type=int, default=200)
+    p_rl.add_argument("--workers", type=int, default=6)
+    p_rl.add_argument("--init-ckpt", type=str, default="")
 
     args = parser.parse_args()
     cmd = args.cmd or "serve"
@@ -77,6 +88,76 @@ def main() -> None:
     elif cmd == "tune":
         from guiyang_mahjong.ai.spsa_tuner import run_spsa_tuning
         run_spsa_tuning(iterations=args.iters, walls_per_iter=args.walls, val_walls=args.val_walls, verbose=True)
+    elif cmd == "train-rl":
+        from pathlib import Path
+        if args.arch == "v3_grpo":
+            from guiyang_mahjong.ai.rl_trainer_v7 import CKPT_DIR, train_stage1_v7_rb, train_stage2_v7_rb_grpo
+            if args.stage in ("distill", "all"):
+                train_stage1_v7_rb(
+                    num_games=args.distill_games,
+                    epochs=args.distill_epochs,
+                    workers=min(args.workers, 6),
+                )
+            if args.stage in ("ppo", "all"):
+                init_p = Path(args.init_ckpt) if args.init_ckpt else (CKPT_DIR / "v7_11m_stage1.pt")
+                train_stage2_v7_rb_grpo(
+                    init_ckpt=init_p,
+                    num_iters=args.ppo_iters,
+                    groups_per_iter=max(64, args.ppo_games_per_iter // 4),
+                    workers=min(args.workers, 6),
+                    eval_walls=args.eval_walls,
+                )
+        elif args.arch == "v3":
+            from guiyang_mahjong.ai.rl_trainer_v3 import CKPT_DIR, train_stage1_v3, train_stage2_ppo_v3
+            if args.stage in ("distill", "all"):
+                train_stage1_v3(
+                    num_games=args.distill_games,
+                    epochs=args.distill_epochs,
+                    workers=min(args.workers, 6),
+                )
+            if args.stage in ("ppo", "all"):
+                init_p = Path(args.init_ckpt) if args.init_ckpt else (CKPT_DIR / "v6_11m_stage1.pt")
+                train_stage2_ppo_v3(
+                    init_ckpt=init_p,
+                    num_iters=args.ppo_iters,
+                    games_per_iter=args.ppo_games_per_iter,
+                    workers=min(args.workers, 6),
+                    eval_walls=args.eval_walls,
+                )
+        elif args.arch == "v2":
+            from guiyang_mahjong.ai.rl_trainer_v2 import CKPT_DIR, train_stage1_v2, train_stage2_ppo_v2
+            if args.stage in ("distill", "all"):
+                train_stage1_v2(
+                    num_games=args.distill_games,
+                    epochs=args.distill_epochs,
+                    workers=min(args.workers, 6),
+                )
+            if args.stage in ("ppo", "all"):
+                init_p = Path(args.init_ckpt) if args.init_ckpt else (CKPT_DIR / "v3_8m_stage1.pt")
+                train_stage2_ppo_v2(
+                    init_ckpt=init_p,
+                    num_iters=args.ppo_iters,
+                    games_per_iter=args.ppo_games_per_iter,
+                    workers=min(args.workers, 6),
+                    eval_walls=args.eval_walls,
+                )
+        else:
+            from guiyang_mahjong.ai.rl_trainer import CKPT_DIR, train_stage1_distill, train_stage2_ppo
+            if args.stage in ("distill", "all"):
+                train_stage1_distill(
+                    num_games=args.distill_games,
+                    epochs=args.distill_epochs,
+                    workers=args.workers,
+                )
+            if args.stage in ("ppo", "all"):
+                init_p = Path(args.init_ckpt) if args.init_ckpt else (CKPT_DIR / "stage1_warmstart.pt")
+                train_stage2_ppo(
+                    init_ckpt=init_p,
+                    num_iters=args.ppo_iters,
+                    games_per_iter=args.ppo_games_per_iter,
+                    workers=min(args.workers, 6),
+                    eval_walls=args.eval_walls,
+                )
 
 
 if __name__ == "__main__":

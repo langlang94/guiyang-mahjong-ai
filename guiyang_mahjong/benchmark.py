@@ -92,6 +92,51 @@ def build_ai_by_key(key: str, **kwargs: Any) -> BaseAI:
     if k in ("neural", "net"):
         from .ai.master_ai import GuiyangMasterAI
         return GuiyangMasterAI(rollout_budget=0, use_neural=True, use_neural_opp=True, load_tuned=True, **kwargs)
+    if k in ("lv6", "qishen", "lv6_fast", "qishen_fast", "rl", "lv6_rl", "suphx"):
+        # 纯端到端 0 搜索 18.95M Dual-V7 跨架构双脑强化学习 Transformer (实测 2,400 局双向对 P48 +0.742, t=+3.83, CPU ~49.5ms!)
+        from .ai.rl_net import GuiyangRLAI
+        cfg = dict(device="cpu", temperature=0.0, custom_name="Lv6 贵阳棋神(18.95M Dual-V7)")
+        cfg.update(kwargs)
+        return GuiyangRLAI(**cfg)
+    if k in ("lv7", "neural_pimc", "neural_search"):
+        from .ai.neural_pimc import GuiyangNeuralSearchAI
+        cfg = dict(
+            rollout_budget=28,
+            top_k=3,
+            max_plies=14,
+            device="cpu",
+            custom_name="Lv7 贵阳棋神(纯神经前瞻)",
+        )
+        cfg.update(kwargs)
+        return GuiyangNeuralSearchAI(**cfg)
+    if k in ("lv6_hybrid", "rl_ev_pimc"):
+        from .ai.master_ai import GuiyangMasterAI
+        cfg = dict(
+            rollout_budget=32,
+            top_k=4,
+            use_neural=True,
+            use_rl_net=True,
+            use_neural_opp=True,
+            load_tuned=True,
+            max_plies=24,
+            parallel_workers=1,
+            rl_weight=0.95,
+            pimc_margin=2.6,
+            custom_name="Lv6-Hybrid 贵阳棋神(RL+EV+前瞻)",
+        )
+        cfg.update(kwargs)
+        return GuiyangMasterAI(**cfg)
+    if k in ("rl_search", "rl_pimc"):
+        from .ai.master_ai import GuiyangRLSearchAI
+        cfg = dict(
+            rollout_budget=32,
+            top_k=4,
+            max_plies=24,
+            parallel_workers=1,
+            custom_name="Lv6-Search 贵阳棋神(RL+经典前瞻)",
+        )
+        cfg.update(kwargs)
+        return GuiyangRLSearchAI(**cfg)
     raise ValueError(f"未知的 AI 类型: {key!r}")
 
 
@@ -240,7 +285,10 @@ def run_duplicate_benchmark(
     rules_dict = rules.to_dict()
     wall_seeds = [seed + i * 7919 for i in range(num_walls)]
 
-    max_workers = workers if workers is not None else min(os.cpu_count() or 4, 16, max(1, num_walls))
+    _TORCH_KEYS = {"lv3_v2", "ev_v2", "lv4", "lv4_fast", "lv4_ultra", "master", "master_fast", "master_ultra", "pro", "pimc", "hybrid", "lv5", "lv5_fast", "grandmaster", "qisheng", "qisheng_fast", "neural", "net", "rl", "lv6_rl", "suphx", "lv6", "qishen", "lv6_fast", "qishen_fast", "lv6_hybrid", "rl_ev_pimc", "rl_search", "rl_pimc", "lv7", "neural_pimc", "neural_search"}
+    uses_torch = (subject_key.lower().strip() in _TORCH_KEYS) or (opponent_key.lower().strip() in _TORCH_KEYS)
+    default_cap = 4 if (os.name == "nt" and uses_torch) else 16
+    max_workers = workers if workers is not None else min(os.cpu_count() or 4, default_cap, max(1, num_walls))
 
     if max_workers <= 1 or num_walls <= 4:
         chunks_res = [

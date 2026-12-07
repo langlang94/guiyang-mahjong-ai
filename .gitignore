@@ -17,6 +17,9 @@ zhuoji-mahjong-ai-main/
 
 # Auto-generated lookup table cache (rebuilt automatically on first run)
 data/suit_table_v1.npy
+data/.miopen*
+data/rl_cache/
+data/rl_checkpoints/
 
 # Temporary raw TTS audio files
 web/assets/audio/_raw/

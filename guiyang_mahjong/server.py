@@ -97,10 +97,12 @@ class GameSession:
             rollout_budget=36,
             top_k=4,
             use_neural=True,
+            use_rl_net=True,
             use_neural_opp=True,
             load_tuned=True,
             max_plies=24,
             parallel_workers=4,
+            rl_weight=0.95,
         )
     )
     event_log: List[Dict[str, Any]] = field(default_factory=list)
@@ -641,9 +643,11 @@ def _solve_manual_position(payload: Dict[str, Any]) -> Dict[str, Any]:
         rollout_budget=max(0, min(64, worlds)),
         top_k=5,
         use_neural=True,
+        use_rl_net=True,
         use_neural_opp=True,
         load_tuned=True,
         max_plies=24,
+        rl_weight=0.95,
     )
     analysis = solver.full_analysis(obs, force_pimc=(worlds > 0))
     cur_s = shanten(hand, n_melds_me)
@@ -659,7 +663,7 @@ def _solve_manual_position(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 def _analyze_replay(session: GameSession) -> Dict[str, Any]:
     """模式 3: 对整局真人决策进行逐回合 AI 复盘与恶手标注."""
-    reviewer = GuiyangMasterAI(rollout_budget=16, top_k=3, use_neural=True)
+    reviewer = GuiyangMasterAI(rollout_budget=16, top_k=3, use_neural=True, use_rl_net=True, rl_weight=0.95)
     steps_report: List[Dict[str, Any]] = []
     total_ev_loss = 0.0
     optimal_cnt = 0
@@ -753,12 +757,23 @@ class GuiyangHTTPHandler(BaseHTTPRequestHandler):
         if path == "/api/info":
             from .ai.ev_engine import DEFAULT_EV_PARAMS_PATH
             from .ai.opponent_read_net import get_cached_opp_read_net
+            from .ai.rl_net import get_cached_rl_net
             net_bundle = get_cached_neural_net()
             net_meta = net_bundle[1] if net_bundle is not None else None
             opp_bundle = get_cached_opp_read_net()
             opp_meta = opp_bundle[1] if opp_bundle is not None else None
+            rl_bundle = get_cached_rl_net()
+            rl_meta = rl_bundle[1] if rl_bundle is not None else None
+            rl_params = (
+                int(sum(p.numel() for p in rl_bundle[0].parameters()))
+                if rl_bundle is not None
+                else 0
+            )
             self._send_json(
                 {
+                    "rl_loaded": rl_bundle is not None,
+                    "rl_meta": rl_meta,
+                    "rl_params": rl_params,
                     "neural_loaded": net_bundle is not None,
                     "neural_meta": net_meta,
                     "opp_net_loaded": opp_bundle is not None,
@@ -766,8 +781,11 @@ class GuiyangHTTPHandler(BaseHTTPRequestHandler):
                     "tuned_params_loaded": DEFAULT_EV_PARAMS_PATH.exists(),
                     "cpu_count": os.cpu_count() or 4,
                     "ai_tiers": [
-                        {"key": "lv5", "name": "Lv5 贵阳棋圣(终极)", "desc": "双神经网络(读牌+策略V2) + SPSA进化参数 + 64世界多核截断PIMC"},
-                        {"key": "lv4", "name": "Lv4 贵阳神算(混合)", "desc": "五层融合: 神经读牌 + V2专家EV + 策略网 + 24世界PIMC"},
+                        {"key": "lv6", "name": "Lv6 贵阳棋神(18.95M Dual-V7双脑纯RL·终极)", "desc": "跨架构 18.95M 双脑强化学习 Transformer (8.05M 空间强攻骨干 + 10.90M 64步时序交叉注意力 Rao-Blackwell GRPO 读牌骨干, 内置83.6%暗牌读牌, 0搜索~49.5ms)"},
+                        {"key": "lv7", "name": "Lv7 贵阳棋神(18.95M纯神经前瞻)", "desc": "18.95M 双脑 Transformer 主脑 + 内置83.6%读牌粒子滤波 + 神经叶估值 CRN PIMC 前瞻"},
+                        {"key": "lv6_hybrid", "name": "Lv6-Hybrid 贵阳棋神(RL+EV+前瞻)", "desc": "18.95M RL Transformer + 精确EV-V3 + 读牌网 + PIMC前瞻三柱融合"},
+                        {"key": "lv5", "name": "Lv5 贵阳棋圣(经典混合)", "desc": "双神经网络(读牌+策略V3) + SPSA进化参数 + 64世界多核截断PIMC"},
+                        {"key": "lv4", "name": "Lv4 贵阳神算(混合)", "desc": "五层融合: 神经读牌 + 专家EV + 策略网 + 24世界PIMC"},
                         {"key": "lv3_v2", "name": "Lv3.5 贵阳EV-V2", "desc": "SPSA进化参数 + 神经读牌 + 快胡烧鸡/碰牌提速 (极速响应)"},
                         {"key": "lv3", "name": "Lv3 贵阳专家EV(经典)", "desc": "纯解析2步DP + 贝叶斯读牌 (历史基准)"},
                         {"key": "rush", "name": "异构·速攻碰杠流", "desc": "狂碰狂杠抢冲锋鸡, 极限节奏施压"},
@@ -834,7 +852,7 @@ class GuiyangHTTPHandler(BaseHTTPRequestHandler):
 
             if path == "/api/game/new":
                 rules = _build_rules_from_payload(payload)
-                opp_key = str(payload.get("opp_ai", "lv4"))
+                opp_key = str(payload.get("opp_ai", "lv6"))
                 prev_sid = payload.get("session_id")
                 prev_sess = SESSIONS.get(prev_sid) if prev_sid else None
                 spectator = bool(payload.get("spectator", False))
@@ -890,7 +908,7 @@ class GuiyangHTTPHandler(BaseHTTPRequestHandler):
                     self._send_json({"error": "请先打完本局再进行同墙复式对比"}, status=400)
                     return
 
-                ai_key = str(payload.get("ai_key", "lv5_fast"))
+                ai_key = str(payload.get("ai_key", "lv6"))
                 mirror_ai = build_ai_by_key(ai_key)
                 # 严格复用同一副 108 张初始牌墙、同一庄家、同一规则、同一组对手 AI!
                 mirror_game = GuiyangGame(
@@ -1024,7 +1042,15 @@ class GuiyangHTTPHandler(BaseHTTPRequestHandler):
                 obs = game.get_observation(0)
                 force_pimc = bool(payload.get("deep", True))
                 worlds = int(payload.get("worlds", 36 if force_pimc else 24))
-                adv = GuiyangMasterAI(rollout_budget=worlds, top_k=5, use_neural=True)
+                adv = GuiyangMasterAI(
+                    rollout_budget=worlds,
+                    top_k=5,
+                    use_neural=True,
+                    use_rl_net=True,
+                    use_neural_opp=True,
+                    load_tuned=True,
+                    rl_weight=0.95,
+                )
                 self._send_json({"advisor": adv.full_analysis(obs, force_pimc=force_pimc).to_dict()})
                 return
 
@@ -1105,10 +1131,17 @@ class GuiyangHTTPHandler(BaseHTTPRequestHandler):
 def run_server(host: str = "127.0.0.1", port: int = 8765, open_browser: bool = False) -> None:
     """启动贵阳麻将 AI Web 服务."""
     # 预热查表与神经网络权重
+    from .ai.rl_net import get_cached_rl_net
     from .shanten import get_suit_table
     get_suit_table()
     net_bundle = get_cached_neural_net()
-    print(f"[贵阳麻将AI] 精确向听查表已就绪 | PyTorch神经网络: {'已加载' if net_bundle else '未训练(使用解析+PIMC引擎)'}")
+    rl_bundle = get_cached_rl_net()
+    rl_desc = (
+        f"已加载 ({sum(p.numel() for p in rl_bundle[0].parameters()) / 1e6:.2f}M)"
+        if rl_bundle is not None
+        else "未加载"
+    )
+    print(f"[贵阳麻将AI] 精确向听查表已就绪 | Lv6棋神RL网络: {rl_desc} | 经典策略网: {'已加载' if net_bundle else '未加载'}")
     url = f"http://{host}:{port}"
     server = ThreadingHTTPServer((host, port), GuiyangHTTPHandler)
     print(f"[贵阳麻将AI] Web 服务已启动: {url}")
