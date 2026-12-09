@@ -375,6 +375,8 @@ def sample_belief_consistent_game(
     opp_waits: np.ndarray,
     opp_holds: np.ndarray,
     rng: random.Random,
+    *,
+    suppress_root_ron: bool = True,
 ) -> GuiyangGame:
     """采样严格满足 108 张牌守恒与神经网络后验向听/听张/暗持信念的隐藏世界 `GuiyangGame`."""
     me = obs.player
@@ -392,10 +394,14 @@ def sample_belief_consistent_game(
         opp = (me + rel) % 4
         safe_s: Set[int] = set(obs.discards[opp]) | set(obs.passed_tiles[opp])
         if last_pos[opp] >= 0:
-            for j in range(last_pos[opp] + 1, len(hist)):
+            history_end = len(hist)
+            if not suppress_root_ron and obs.phase == "claim_discard" and hist:
+                if hist[-1][:2] == (obs.last_discard_player, obs.last_discard_tile):
+                    history_end -= 1
+            for j in range(last_pos[opp] + 1, history_end):
                 safe_s.add(hist[j][1])
         # 若当前正处于我方 claim_discard 抉择碰/过, 避免其他对手在根节点直接截胡导致碰/过无差异
-        if obs.phase == "claim_discard" and 0 <= obs.last_discard_tile < 27:
+        if suppress_root_ron and obs.phase == "claim_discard" and 0 <= obs.last_discard_tile < 27:
             safe_s.add(obs.last_discard_tile)
 
         p_t = 0.95 if obs.baoting[opp] else float(opp_tp[rel - 1])
